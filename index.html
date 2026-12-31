@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이미지 편집기</title>
+<link rel="icon" href="icon/icon.ico" sizes="32x32">
+<link rel="icon" href="icon/favicon.svg" type="image/svg+xml">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  :root {
+    --ink: #231f4d;
+    --soft: #5f5b86;
+    --line: #dcd9f3;
+    --main: #6a58e6;
+    --tint: #f3f1ff;
+    --grad: linear-gradient(90deg, #7a5cec, #3d74de);
+  }
+  body {
+    margin: 0;
+    background: linear-gradient(135deg, #f1efff, #e9edff);
+    color: var(--ink);
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  button, input { color: inherit; font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  h1, h2, p, dl, dd { margin: 0; }
+  h2 { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+  fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  h2 .icon, dt .icon { color: #5a4fc0; }
+
+  /* 배경 곡선. 이미지 칸 바깥에만 은은하게 보인다 */
+  #curves { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+
+  /* 한 화면 배치. 위: 제목, 왼쪽: 작업 칸, 오른쪽: 원본과 결과, 맨 아래: 오픈소스 표시 */
+  main {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 4px;
+    height: 100vh;
+    padding: 8px 12px 4px;
+  }
+  #app {
+    display: grid;
+    grid-template-columns: 350px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px 12px;
+    min-height: 0;
+    padding: 8px 12px 10px;
+    border: 1px solid #fff;
+    border-radius: 22px;
+    background: rgba(255, 255, 255, 0.65);
+    box-shadow: 0 8px 28px rgba(90, 80, 190, 0.14);
+  }
+  header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: center;
+    padding: 4px 4px 6px;
+  }
+  #logo { display: grid; grid-row: 1 / 3; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--grad); color: #fff; }
+  h1 { font-size: 20px; line-height: 1.3; }
+  #logo { cursor: pointer; }
+  #homeButton { display: block; padding: 0; border: 0; background: none; }
+  #tagline { color: var(--soft); font-size: 12px; white-space: nowrap; }
+
+  /* 글자를 크게 키운 경우에만 작업 칸 안에서 스크롤된다 */
+  #tools { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+  #dropZone {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    max-height: 230px;
+    padding: 8px;
+    border: 2px dashed #b3abea;
+    border-radius: 16px;
+    background: #f8f7ff;
+    text-align: center;
+  }
+  #dropZone.over { border-color: var(--main); background: #e8e4ff; }
+  #cloud { display: none; flex: none; width: 150px; height: 64px; margin-bottom: 8px; }
+  #dropZone .hint { margin-top: 5px; }
+  #dropZone .limit { color: var(--soft); font-size: 13px; }
+  #uploadButton, #applyButton {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 26px;
+    border: 0;
+    border-radius: 99px;
+    background: var(--grad);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 3px #e6e1ff, 0 5px 14px rgba(90, 80, 200, 0.3);
+    color: #fff;
+    font-weight: bold;
+  }
+  #uploadButton:enabled:hover, #applyButton:enabled:hover { filter: brightness(0.92); }
+  #uploadButton:disabled, #applyButton:disabled { background: #8f8bb0; box-shadow: none; }
+
+  /* 남는 높이를 항목 사이에 나눠 오른쪽 칸과 아래 끝을 맞춘다 */
+  #resizeForm { display: flex; flex: 1 0 auto; flex-direction: column; padding: 10px 12px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  #controls { display: flex; flex: 1; flex-direction: column; gap: 7px; justify-content: space-between; }
+  /* 이미지를 올리기 전에는 흐리게 */
+  #controls:disabled { opacity: 0.6; }
+  #presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  #presets button {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0 6px;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 2px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    font-size: 12px;
+  }
+  #presets .icon { width: 18px; height: 18px; color: #5a4fc0; }
+  #presets b { font-size: 14px; text-align: left; }
+  #presets .use { grid-column: 1 / -1; color: var(--soft); }
+  #presets button:enabled:hover { border-color: var(--main); background: var(--tint); }
+  #presets button[aria-pressed="true"], #presets button[aria-pressed="true"]:enabled:hover { border-color: var(--main); background: #e4deff; box-shadow: 0 0 0 1px var(--main); }
+  #sizeRow { display: flex; gap: 10px; align-items: center; }
+  #widthInput { flex: 1; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  #formatRow { display: flex; flex-wrap: wrap; gap: 6px; }
+  #formatRow label { position: relative; cursor: pointer; }
+  #formatRow input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+  #formatRow span { display: block; padding: 4px 12px; border: 1px solid var(--line); border-radius: 99px; background: #fff; }
+  #formatRow input:enabled:hover + span { border-color: var(--main); background: var(--tint); }
+  #formatRow input:checked + span { border-color: var(--main); background: var(--main); color: #fff; font-weight: bold; }
+  #formatRow input:checked:enabled:hover + span { border-color: #6251d4; background: #6251d4; }
+  #formatRow input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+  #qualityRow { display: flex; gap: 10px; align-items: center; }
+  #qualityRow label { display: flex; gap: 8px; align-items: center; font-size: 15px; font-weight: bold; }
+  #qualityRow .icon { color: #5a4fc0; }
+  #qualityInput { flex: 1; min-width: 0; margin: 0; accent-color: var(--main); }
+  #qualityText { min-width: 50px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; text-align: center; }
+  #qualityRow.off { color: var(--soft); }
+  #pngNote { padding: 4px 10px; border-radius: 10px; background: var(--tint); font-size: 12px; }
+  #applyButton { padding: 8px; }
+  #reselectButton, #downloadButton {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 16px;
+    border: 1px solid #b3abea;
+    border-radius: 99px;
+    background: #fff;
+  }
+  #reselectButton:enabled:hover, #downloadButton:enabled:hover { background: var(--tint); }
+  #downloadButton:enabled { border-color: transparent; background: var(--grad) border-box; box-shadow: 0 0 0 3px #e6e1ff, 0 4px 12px rgba(90, 80, 200, 0.3); color: #fff; font-weight: bold; }
+  #downloadButton:enabled:hover { background: var(--grad) border-box; filter: brightness(0.92); }
+  #downloadButton:disabled { border-color: var(--line); color: #77739a; }
+
+  #view { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+  #compare { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; min-height: 0; }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: #fff;
+  }
+  .panelTitle { display: flex; gap: 10px; align-items: center; min-height: 36px; padding: 0 6px; }
+  .panelTitle h2 { flex: none; font-size: 16px; }
+  #infoName { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+  #downloadButton { margin-left: auto; }
+  /* 이미지는 남은 공간에 맞춰 전체가 보이게 줄인다 */
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: repeating-conic-gradient(#f4f3fb 0 25%, #fbfbff 0 50%) 0 0 / 20px 20px;
+  }
+  .preview {
+    position: absolute;
+    inset: 0;
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+    /* 흰 이미지도 경계가 보이게 */
+    box-shadow: 0 0 0 1px #c9c4ea;
+    /* 투명한 부분을 알아볼 수 있는 바둑판 배경 */
+    background: repeating-conic-gradient(#dfdcf0 0 25%, #fff 0 50%) 0 0 / 20px 20px;
+  }
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    text-align: center;
+  }
+  .empty svg { width: auto; height: clamp(70px, 17vh, 140px); margin-bottom: 10px; }
+  .empty strong { font-size: 17px; }
+  .empty p { margin-top: 6px; color: var(--soft); }
+
+  /* 원본 → 결과 정보 */
+  #infoBar {
+    display: grid;
+    flex: none;
+    grid-template-columns: 1.1fr 1.5fr 0.7fr;
+    padding: 7px 6px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #fff;
+  }
+  #infoBar > div { padding: 0 14px; }
+  #infoBar > div + div { border-left: 1px solid var(--line); }
+  #infoBar dt { display: flex; gap: 8px; align-items: center; color: var(--soft); }
+  #infoBar .after::before { content: "→ "; }
+  #infoBar:not(.done) .after { display: none; }
+  #infoBar .after, #changeText { font-weight: bold; }
+  #changeText { margin-left: 6px; color: #5746cc; }
+
+  /* 올린 이미지 목록. 장수가 많으면 목록 안에서만 스크롤된다 */
+  #listBox {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    max-height: 34vh;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #fff;
+  }
+  #listTop { display: flex; flex: none; gap: 12px; align-items: center; padding: 0 6px 6px; }
+  #listTop h2 { flex: none; }
+  #listStatus { color: #5746cc; font-weight: bold; }
+  #listButtons { display: flex; flex: none; gap: 8px; margin-left: auto; }
+  #listButtons button { padding: 5px 18px; border: 1px solid #b3abea; border-radius: 99px; background: #fff; }
+  #listButtons button:enabled:hover { background: var(--tint); }
+  #listButtons #zipButton:enabled { border-color: var(--main); background: var(--main); color: #fff; font-weight: bold; }
+  #listButtons #zipButton:enabled:hover { filter: brightness(0.92); }
+  #listButtons button:disabled { border-color: var(--line); color: #77739a; }
+  #list { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+  #list li { display: flex; gap: 6px; align-items: center; padding-right: 6px; border-radius: 12px; }
+  #list li + li { margin-top: 2px; }
+  #list li:hover { background: var(--tint); }
+  #list li.selected { background: #e4deff; }
+  .pick {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 36px minmax(0, 1fr) 165px 175px 175px;
+    gap: 0 10px;
+    align-items: center;
+    min-width: 0;
+    padding: 3px 6px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    font-size: 13px;
+    text-align: left;
+  }
+  .pick:focus-visible { outline-offset: -3px; }
+  .pick canvas { width: 36px; height: 36px; border-radius: 8px; background: repeating-conic-gradient(#dfdcf0 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+  .pick .name { overflow: hidden; font-weight: bold; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .before { color: var(--soft); }
+  .pick .state { color: #5746cc; }
+  /* 실패하면 결과가 없으므로 그 자리까지 이유를 적는다 */
+  .failed .result { display: none; }
+  .failed .state { grid-column: span 2; color: #b3264a; }
+  .rowDownload {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
+    padding: 3px 10px;
+    border: 1px solid #b3abea;
+    border-radius: 99px;
+    background: #fff;
+    font-size: 13px;
+  }
+  .rowDownload .icon { width: 16px; height: 16px; }
+  .rowDownload:enabled:hover { border-color: var(--main); background: var(--main); color: #fff; }
+  .rowDownload:disabled { border-color: var(--line); color: #77739a; }
+  .rowRemove { flex: none; width: 28px; height: 28px; padding: 0 0 6px; border: 0; border-radius: 50%; background: none; color: var(--soft); font-size: 18px; line-height: 1; }
+  .rowRemove:enabled:hover { background: #fbe3ea; color: #b3264a; }
+  .rowRemove:disabled { opacity: 0.4; }
+  footer { color: var(--soft); font-size: 12px; text-align: center; }
+  footer a { color: inherit; }
+
+  /* 경고와 오류 팝업 */
+  #popup {
+    width: min(420px, calc(100vw - 40px));
+    padding: 24px;
+    border: 0;
+    border-radius: 20px;
+    color: inherit;
+    font-size: 16px;
+    box-shadow: 0 10px 40px rgba(50, 40, 120, 0.35);
+  }
+  #popup::backdrop { background: rgba(35, 31, 77, 0.45); }
+  #popupText { max-height: 50vh; overflow-y: auto; }
+  #popupText p { margin: 0 0 8px; overflow-wrap: anywhere; }
+  #popupButtons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+  #popupButtons button { padding: 9px 20px; border: 1px solid #b3abea; border-radius: 14px; background: #fff; }
+  #popupButtons #popupOk { border-color: transparent; background: var(--grad) border-box; color: #fff; font-weight: bold; }
+
+  /* 확대 화면. 원본과 결과를 창 가득 나란히 보여준다 */
+  .preview { cursor: zoom-in; }
+  .preview:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+  #zoom { width: 100%; max-width: none; height: 100%; max-height: none; padding: 14px; border: 0; background: #f6f4ff; color: inherit; }
+  #zoom[open] { display: flex; flex-direction: column; gap: 10px; }
+  #zoomTop { display: flex; flex: none; gap: 8px; align-items: center; }
+  #zoomName { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: bold; text-overflow: ellipsis; white-space: nowrap; }
+  #zoomTop button { flex: none; height: 34px; padding: 0 16px; border: 1px solid #b3abea; border-radius: 99px; background: #fff; }
+  #zoomTop button:hover { background: var(--tint); }
+  #zoomTop button[aria-pressed="true"] { border-color: var(--main); background: var(--main); color: #fff; font-weight: bold; }
+  #zoomTop #zoomClose { width: 34px; margin-left: 8px; padding: 0 0 4px; font-size: 22px; line-height: 1; }
+  #zoomPair { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
+  #zoomPair.single { grid-template-columns: minmax(0, 1fr); }
+  #zoomPair section { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  #zoomPair p { flex: none; padding: 8px 14px; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+  #zoomPair strong { margin-right: 6px; color: var(--ink); }
+  .zoomPane { display: flex; flex: 1; min-height: 0; overflow: auto; background: #ece8fb; cursor: grab; }
+  .zoomPane.dragging { cursor: grabbing; }
+  .zoomPane:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+  .zoomPane img { flex: none; margin: auto; background: repeating-conic-gradient(#dfdcf0 0 25%, #fff 0 50%) 0 0 / 20px 20px; user-select: none; }
+
+  /* 창이 낮으면 설명문을 숨기고 간격을 줄여 왼쪽 칸을 한 화면에 맞춘다 */
+  @media (min-height: 600px) and (max-height: 639px) {
+    #tagline { display: none; }
+    #logo { width: 32px; height: 32px; border-radius: 10px; }
+    header { padding: 1px 4px 3px; }
+    #controls { gap: 5px; }
+  }
+  /* 창이 높으면 그림과 여백을 넉넉하게 */
+  @media (min-height: 720px) {
+    #cloud { display: block; }
+  }
+  @media (min-height: 860px) {
+    main { gap: 8px; padding: 16px 20px 8px; }
+    #app { gap: 14px 16px; padding: 14px 18px 16px; }
+    #logo { width: 48px; height: 48px; border-radius: 14px; }
+    h1 { font-size: 26px; }
+    #tools { gap: 12px; }
+    #resizeForm { padding: 16px 14px; }
+    #controls { gap: 13px; }
+    #presets button { padding: 9px 2px; }
+    #widthInput { padding: 9px 12px; }
+    #formatRow span { padding: 7px 12px; }
+    #uploadButton { padding: 11px 32px; font-size: 16px; }
+    #applyButton { padding: 13px; font-size: 16px; }
+    #reselectButton { padding: 10px; }
+    #infoBar { padding: 14px 8px; }
+  }
+  /* 오른쪽이 좁으면 정보가 두 줄이 되므로 자리를 미리 잡아 화면이 밀리지 않게 한다 */
+  @media (max-width: 1249px) {
+    #infoBar > div { padding: 0 8px; }
+    #infoBar dd { min-height: 2.9em; font-size: 13px; }
+    #infoBar .after { white-space: nowrap; }
+    #changeText { display: block; margin-left: 0; }
+    /* 목록 위의 문구는 버튼 아래 줄로 내린다 */
+    #listTop { flex-wrap: wrap; row-gap: 2px; }
+    #listStatus { order: 1; flex-basis: 100%; }
+    /* 목록 한 줄을 두 줄로: 이름과 상태, 원본과 결과 */
+    .pick { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr); }
+    .pick canvas { grid-row: 1 / 3; }
+    .pick .name { grid-area: 1 / 2; }
+    .pick .state { grid-area: 1 / 3; }
+    .pick .before { grid-area: 2 / 2; }
+    .pick .result { grid-area: 2 / 3; }
+    .failed .state { grid-area: 1 / 3 / 3 / 4; }
+    .rowDownload { padding: 7px; }
+    .rowDownload span { display: none; }
+  }
+  /* 창이 좁거나 낮으면 위아래로 놓고 스크롤을 쓴다 */
+  @media (max-width: 899px), (max-height: 599px) {
+    main { display: block; max-width: 760px; height: auto; margin: 0 auto; }
+    #app { display: flex; flex-direction: column; }
+    #tools { overflow: visible; }
+    .stage { flex: none; min-height: 230px; }
+    .preview { position: static; display: block; max-height: 420px; margin: 0 auto; }
+    #listBox { max-height: 340px; }
+    footer { padding: 8px; }
+  }
+  @media (max-width: 600px) {
+    #compare { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* 확대 화면은 창이 좁으면 원본과 결과를 위아래로 놓는다 */
+  @media (max-width: 899px) {
+    #zoomPair { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+    #zoomTop button { padding: 0 10px; }
+  }
+</style>
+</head>
+<body>
+<!-- 화면에서 쓰는 아이콘 모음 -->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.7"/><path d="m4 18 5-5 3 3 4-5 5 6"/></symbol>
+  <symbol id="i-resize" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l1 12H4zM9 10V7a3 3 0 0 1 6 0v3"/></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.6"/><path d="M16.5 7.5h.01"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></symbol>
+  <symbol id="i-gem" viewBox="0 0 24 24"><path d="M7 4h10l4 6-9 10L3 10zM3 10h18M9 10l3 10 3-10-3-6z"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20 15 9M17 3v4M15 5h4M20 11v3M18.500 12.500h3M9 4v3M7.500 5.500h3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 16v5h16v-5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+</svg>
+
+<svg id="curves" viewBox="0 0 1536 1024" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="curveFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cbbcff"/><stop offset="1" stop-color="#b5ccff"/></linearGradient></defs>
+  <g fill="none" stroke="url(#curveFill)" stroke-width="58"><circle cx="1230" cy="190" r="250" opacity=".5"/><circle cx="1230" cy="190" r="185" opacity=".3"/></g>
+  <g fill="url(#curveFill)"><path d="M0 800c60 10 200 90 260 224H0z" opacity=".5"/><path d="M0 920c90-20 220 20 290 104H0z" opacity=".4"/><path d="M1010 1024c110-70 330-120 526-60v60z" opacity=".5"/></g>
+</svg>
+
+<main>
+  <div id="app">
+    <header>
+      <span id="logo"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg></span>
+      <h1><button type="button" id="homeButton">이미지 편집기</button></h1>
+      <p id="tagline">원하는 대로, 간편하게 이미지를 편집해보세요! <span aria-hidden="true">✨</span></p>
+    </header>
+
+    <div id="tools">
+      <div id="dropZone">
+        <svg id="cloud" viewBox="0 0 150 64" aria-hidden="true"><defs><linearGradient id="cloudBack" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b7a9fb"/><stop offset="1" stop-color="#8fb4fb"/></linearGradient><linearGradient id="cloudFront" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f2ff"/><stop offset="1" stop-color="#b9cdff"/></linearGradient></defs><path d="M52 50a14 14 0 0 1-2-28 21 21 0 0 1 39-8 17 17 0 0 1 14 28z" fill="url(#cloudBack)"/><path d="M58 62a13 13 0 0 1-1-26 19 19 0 0 1 36-4 15 15 0 0 1 3 30z" fill="url(#cloudFront)" stroke="#fff" stroke-width="2"/><path d="M76 56V41M69 47l7-7 7 7" fill="none" stroke="#5f6fe6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="m114 14 5-9M120 21l9-6M122 30l10-1" stroke="#8b7cf0" stroke-width="3.500" stroke-linecap="round"/><path d="m22 24 3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#c3c3fb"/></svg>
+        <button type="button" id="uploadButton">이미지 올리기 <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+        <input type="file" id="fileInput" multiple hidden>
+        <p class="hint">또는 이미지를 여기로 끌어다 놓으세요</p>
+        <p class="limit" id="limitText"></p>
+      </div>
+
+      <form id="resizeForm" novalidate>
+        <fieldset id="controls" aria-label="편집 설정" disabled>
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-resize"/></svg>사이즈 변경</h2>
+          <div id="presets"></div>
+          <div id="sizeRow">
+            <label for="widthInput">가로 크기(px)</label>
+            <input type="number" id="widthInput" min="1" step="1">
+          </div>
+          <p id="heightText">세로 자동</p>
+          <h2 id="formatTitle"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>저장 형식</h2>
+          <fieldset id="formatRow" aria-labelledby="formatTitle">
+            <label><input type="radio" name="format" value="" checked><span>원본 그대로</span></label>
+          </fieldset>
+          <div id="qualityRow">
+            <label for="qualityInput"><svg class="icon" aria-hidden="true"><use href="#i-gem"/></svg>품질</label>
+            <input type="range" id="qualityInput" step="1">
+            <span id="qualityText"></span>
+          </div>
+          <p id="pngNote" hidden>PNG는 크기를 줄이거나 WebP로 바꾸면 용량이 줄어요</p>
+          <button type="submit" id="applyButton"><svg class="icon" aria-hidden="true"><use href="#i-wand"/></svg>모두 적용하기</button>
+          <button type="button" id="reselectButton"><svg class="icon" aria-hidden="true"><use href="#i-redo"/></svg>다시 선택하기</button>
+        </fieldset>
+      </form>
+    </div>
+
+    <div id="view">
+      <section id="compare" aria-label="원본과 결과 비교">
+        <div class="panel">
+          <div class="panelTitle"><h2><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>원본</h2><span id="infoName"></span></div>
+          <div class="stage">
+            <div class="empty" id="beforeEmpty">
+              <svg viewBox="0 0 200 140" aria-hidden="true"><path d="m18 22 14 14M38 8l5 17M8 46l18 3" stroke="#8fb0f5" stroke-width="5" stroke-linecap="round"/><g transform="rotate(-6 100 75)"><rect x="42" y="26" width="118" height="96" rx="10" fill="#fff" stroke="#8c9cf0" stroke-width="4"/><rect x="52" y="36" width="98" height="76" rx="5" fill="#dbe6ff"/><circle cx="124" cy="56" r="9" fill="#f7bd4f"/><path d="m52 108 32-38 22 24 14-12 30 26v4H52z" fill="#8ea6f5"/></g><circle cx="160" cy="108" r="23" fill="#7a5cec"/><path d="M160 97v22M149 108h22" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
+              <strong>이미지를 올리면<br>여기에 보여요!</strong>
+              <p>지금 바로 이미지를 업로드해보세요 <span aria-hidden="true">💜</span></p>
+            </div>
+            <img id="preview" class="preview" alt="원본 이미지 크게 보기" title="크게 보기" role="button" tabindex="0" hidden>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panelTitle">
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-wand"/></svg>결과</h2>
+            <button type="button" id="downloadButton" disabled><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>다운로드</button>
+          </div>
+          <div class="stage">
+            <div class="empty" id="afterEmpty">
+              <svg viewBox="0 0 200 140" aria-hidden="true"><defs><linearGradient id="wandStick" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7569dc"/><stop offset="1" stop-color="#3f378f"/></linearGradient><linearGradient id="wandStar" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9b8ff"/><stop offset="1" stop-color="#8d6cf0"/></linearGradient></defs><ellipse cx="98" cy="78" rx="84" ry="50" fill="#e0e7ff"/><path d="m74 118 42-56" stroke="url(#wandStick)" stroke-width="12" stroke-linecap="round"/><path d="m122 32 6.500 11.500 13 2.500-9 9.700 1.700 13.300-12.200-5.700-12.200 5.700 1.700-13.300-9-9.700 13-2.500z" fill="url(#wandStar)" stroke="url(#wandStar)" stroke-width="7" stroke-linejoin="round"/><path d="M116 45q3-5 7-6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/><path d="m92 18 3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#b58af5"/><path d="m154 14 3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#7f7bee"/><path d="m158 62 2.500 7 7 2.500-7 2.500-2.500 7-2.500-7-7-2.500 7-2.500z" fill="#86a4f7"/><path d="m178 94 2.500 7 7 2.500-7 2.500-2.500 7-2.500-7-7-2.500 7-2.500z" fill="#c3c3fb"/></svg>
+              <strong>모두 적용하기를 누르면<br>결과가 여기에 나타나요!</strong>
+              <p>이미지 편집 후 확인해보세요 <span aria-hidden="true">💜</span></p>
+            </div>
+            <img id="afterImage" class="preview" alt="결과 이미지 크게 보기" title="크게 보기" role="button" tabindex="0" hidden>
+          </div>
+        </div>
+      </section>
+
+      <dl id="infoBar">
+        <div>
+          <dt><svg class="icon" aria-hidden="true"><use href="#i-resize"/></svg>가로×세로</dt>
+          <dd><span id="infoSize">-</span> <span class="after" id="afterSize"></span></dd>
+        </div>
+        <div>
+          <dt><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>용량</dt>
+          <dd><span id="infoBytes">-</span> <span class="after" id="afterBytes"></span><span id="changeText" role="status"></span></dd>
+        </div>
+        <div>
+          <dt><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>형식</dt>
+          <dd><span id="infoFormat">-</span> <span class="after" id="afterFormat"></span></dd>
+        </div>
+      </dl>
+
+      <section id="listBox" aria-label="올린 이미지 목록" hidden>
+        <div id="listTop"><h2>목록</h2><span id="listStatus" role="status"></span><div id="listButtons"><button type="button" id="zipButton" disabled>ZIP으로 모두 받기</button><button type="button" id="clearButton">목록 비우기</button></div></div>
+        <ul id="list"></ul>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="zoom" aria-label="이미지 크게 보기">
+    <div id="zoomTop">
+      <span id="zoomName"></span>
+      <button type="button" data-scale="fit">화면에 맞춤</button>
+      <button type="button" data-scale="1">100%</button>
+      <button type="button" data-scale="2">200%</button>
+      <button type="button" id="zoomClose" aria-label="닫기" title="닫기">×</button>
+    </div>
+    <div id="zoomPair">
+      <section><p><strong>원본</strong><span id="zoomBeforeInfo"></span></p><div class="zoomPane" tabindex="0" role="region" aria-label="원본 확대"><img id="zoomBefore" alt="원본 이미지" draggable="false"></div></section>
+      <section id="zoomAfterBox"><p><strong>결과</strong><span id="zoomAfterInfo"></span></p><div class="zoomPane" tabindex="0" role="region" aria-label="결과 확대"><img id="zoomAfter" alt="결과 이미지" draggable="false"></div></section>
+    </div>
+  </dialog>
+
+  <dialog id="popup" role="alertdialog" aria-label="안내" aria-describedby="popupText">
+    <div id="popupText"></div>
+    <div id="popupButtons">
+      <button type="button" id="popupCancel">취소</button>
+      <button type="button" id="popupOk">확인</button>
+    </div>
+  </dialog>
+
+  <footer>
+    Image Editor · 빠르고 간편한 이미지 편집 도구 ·
+    <a href="https://github.com/fengyuanchen/compressorjs" target="_blank" rel="noopener noreferrer">Compressor.js (MIT) 사용</a> ·
+    <a href="https://github.com/Stuk/jszip" target="_blank" rel="noopener noreferrer">JSZip (MIT) 사용</a>
+  </footer>
+</main>
+
+<script src="lib/compressor.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="rules.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const dropZone = $("dropZone");
+  const fileInput = $("fileInput");
+  const formatNames = RULES.formats.map((f) => f.label).join(", ");
+
+  // 올린 이미지 목록. 한 장은 { file, url, width, height, state, reason, small, result, row }
+  // 결과는 항상 file(원본)에서 새로 만든다
+  let items = [];
+  let selected = null;    // 비교 화면에 보이는 한 장
+  let busy = false;       // 이미지를 열거나 처리하는 동안 true. 설정과 올리기를 잠근다
+
+  fileInput.accept = RULES.formats.map((f) => f.type).join(",");
+  $("limitText").textContent =
+    `${formatNames} · 최대 ${RULES.maxFileSizeMB}MB · 한 번에 ${RULES.maxFiles}장`;
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return `${bytes}B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
+    return `${(bytes / 1024 / 1024).toFixed(2)}MB`;
+  }
+
+  // 파일 정보의 용량은 항상 KB로 보여준다 (예: 1,234.5KB)
+  function formatKB(bytes) {
+    const kb = (bytes / 1024).toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return `${kb}KB`;
+  }
+
+  // 팝업을 띄운다. canContinue면 "계속하기/취소", 아니면 "확인"만 보여준다
+  // 계속하기나 확인을 누르면 true, 취소나 Esc면 false를 돌려준다
+  let answerPopup = null;
+  function showPopup(messages, canContinue = false) {
+    closePopup(false);
+    $("popupText").replaceChildren(...messages.map((message) => {
+      const line = document.createElement("p");
+      line.textContent = message;
+      return line;
+    }));
+    $("popupCancel").hidden = !canContinue;
+    $("popupOk").textContent = canContinue ? "계속하기" : "확인";
+    $("popup").showModal();
+    $("popupOk").focus();
+    return new Promise((resolve) => { answerPopup = resolve; });
+  }
+  function closePopup(answer) {
+    const resolve = answerPopup;
+    answerPopup = null;
+    if ($("popup").open) $("popup").close();
+    if (resolve) resolve(answer);
+  }
+  $("popupOk").addEventListener("click", () => closePopup(true));
+  $("popupCancel").addEventListener("click", () => closePopup(false));
+  // Esc 키로 닫은 경우
+  $("popup").addEventListener("close", () => { if (!$("popup").open) closePopup(false); });
+
+  // 파일 종류를 화면에 보이는 이름으로 (예: image/jpeg → JPG)
+  function formatLabel(type) {
+    return RULES.formats.find((f) => f.type === type).label;
+  }
+
+  // 용량이 얼마나 달라졌는지 알려주는 문구 (예: 50% 줄었어요)
+  function changeText(before, after) {
+    if (formatKB(before) === formatKB(after)) return "용량이 그대로예요";
+    const percent = Math.abs(after - before) / before * 100;
+    let amount = `${Math.round(percent).toLocaleString("ko-KR")}%`;
+    if (percent < 1) amount = "1% 미만";
+    if (after < before && percent > 99) amount = "99% 이상";
+    return `${amount} ${after < before ? "줄었어요" : "늘었어요"}`;
+  }
+
+  // 문제가 있으면 안내 문구를, 없으면 빈 문자열을 돌려준다
+  function checkFile(file) {
+    if (!file.type.startsWith("image/")) {
+      return `이미지 파일이 아닙니다: ${file.name}. ${formatNames} 이미지를 올려 주세요.`;
+    }
+    if (!RULES.formats.some((f) => f.type === file.type)) {
+      return `지원하지 않는 형식입니다: ${file.name} (가능한 형식: ${formatNames})`;
+    }
+    if (file.size > RULES.maxFileSizeMB * 1024 * 1024) {
+      return `파일이 너무 큽니다: ${file.name} ${formatBytes(file.size)} (최대 ${RULES.maxFileSizeMB}MB)`;
+    }
+    return "";
+  }
+
+  function setBusy(value) {
+    busy = value;
+    $("uploadButton").disabled = busy;
+    $("clearButton").disabled = busy;
+    $("zipButton").disabled = busy || !items.some((item) => item.result);
+    items.forEach((item) => { item.row.querySelector(".rowRemove").disabled = busy; });
+    $("controls").disabled = busy || items.length === 0;
+  }
+
+  function openImage(url) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("이미지를 열 수 없음"));
+      image.src = url;
+    });
+  }
+
+  // 올린 파일을 한 장씩 열어 목록을 새로 만든다. 열 수 없는 파일은 빼고 팝업으로 모아 알려준다
+  async function handleFiles(files) {
+    if (busy) { showPopup(["지금 하는 작업이 끝난 뒤에 올려 주세요."]); return; }
+    if (files.length === 0) {
+      showPopup(["이미지 파일을 찾지 못했습니다. 컴퓨터에 저장된 이미지 파일을 올려 주세요."]);
+      return;
+    }
+    const problems = files.map(checkFile).filter((problem) => problem);
+    let usable = files.filter((file) => !checkFile(file));
+    if (usable.length > RULES.maxFiles) {
+      problems.unshift(`한 번에 ${RULES.maxFiles}장까지 올릴 수 있어 앞의 ${RULES.maxFiles}장만 올렸습니다. (올리지 않은 이미지: ${usable.length - RULES.maxFiles}장)`);
+      usable = usable.slice(0, RULES.maxFiles);
+    }
+
+    setBusy(true);
+    const opened = [];
+    for (const [index, file] of usable.entries()) {
+      $("listBox").hidden = false;
+      $("listStatus").textContent = `${usable.length}장 중 ${index + 1}장 여는 중`;
+      const url = URL.createObjectURL(file);
+      try {
+        const image = await openImage(url);
+        opened.push({
+          file, url, width: image.naturalWidth, height: image.naturalHeight,
+          thumbnail: makeThumbnail(image), state: "ready", reason: "", small: false, result: null
+        });
+      } catch {
+        URL.revokeObjectURL(url);
+        problems.push(`이미지를 열 수 없습니다. 파일이 손상되었을 수 있습니다: ${file.name}`);
+      }
+    }
+    if (opened.length > 0) showNewItems(opened);
+    setBusy(false);
+    updateListStatus();
+    if (problems.length > 0) showPopup(problems);
+  }
+
+  // 목록에 보일 작은 사진. 큰 원본을 그대로 쓰면 느려져서 따로 작게 그린다
+  function makeThumbnail(image) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 72;
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    const x = (image.naturalWidth - side) / 2;
+    const y = (image.naturalHeight - side) / 2;
+    const context = canvas.getContext("2d");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, x, y, side, side, 0, 0, 72, 72);
+    return canvas;
+  }
+
+  // 이전 목록과 결과를 지우고 입력을 처음 값으로 돌린다
+  function resetAll() {
+    items.forEach((item) => { clearResult(item); URL.revokeObjectURL(item.url); });
+    items = [];
+    selected = null;
+    $("widthInput").value = "";
+    $("qualityInput").value = RULES.quality.initial;
+    document.querySelector('input[name="format"][value=""]').checked = true;
+  }
+
+  function showNewItems(newItems) {
+    resetAll();
+    items = newItems;
+    $("list").replaceChildren(...items.map(makeRow));
+    $("list").scrollTop = 0;
+    selectItem(items[0]);
+    updateFormatInfo();
+  }
+
+  // 목록을 비우고 처음 화면으로 돌아간다. 만들어진 결과가 있으면 먼저 물어본다
+  async function clearList() {
+    const target = items;
+    const hasResult = items.some((item) => item.result);
+    if (hasResult && !(await showPopup(["목록과 결과를 모두 지울까요?", "다운로드하지 않은 결과는 사라져요"], true))) return;
+    if (busy || items !== target) return;  // 팝업이 떠 있는 동안 새 이미지를 올린 경우
+    showStart();
+  }
+
+  // 한 장만 목록에서 뺀다. 설정과 남은 이미지의 결과는 그대로 둔다
+  function removeItem(item) {
+    const index = items.indexOf(item);
+    if (busy || index < 0) return;
+    if (items.length === 1) { showStart(); return; }
+
+    clearResult(item);
+    URL.revokeObjectURL(item.url);
+    item.row.remove();
+    items = items.filter((other) => other !== item);
+    const next = items[Math.min(index, items.length - 1)];
+    if (selected === item) selectItem(next);
+    updateFormatInfo();
+    setBusy(false);
+    updateListStatus();
+    next.row.querySelector(".rowRemove").focus();
+  }
+
+  // 목록이 빈 처음 화면
+  function showStart() {
+    resetAll();
+    $("list").replaceChildren();
+    $("preview").hidden = true;
+    $("preview").removeAttribute("src");
+    $("beforeEmpty").hidden = false;
+    $("infoName").textContent = "";
+    $("infoName").title = "";
+    ["infoSize", "infoBytes", "infoFormat"].forEach((id) => { $(id).textContent = "-"; });
+    showCompare();
+    updateFormatInfo();
+    $("heightText").textContent = "세로 자동";
+    setBusy(false);
+    updateListStatus();
+    $("uploadButton").focus();
+  }
+
+  function clearResult(item) {
+    if (item.result) URL.revokeObjectURL(item.result.url);
+    item.result = null;
+  }
+
+  // 목록의 한 줄을 만든다
+  function makeRow(item) {
+    const row = document.createElement("li");
+    row.innerHTML = `<button type="button" class="pick"><span class="name"></span><span class="before"></span><span class="result"></span><span class="state"></span></button>
+      <button type="button" class="rowDownload"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>다운로드</span></button>
+      <button type="button" class="rowRemove" title="목록에서 빼기">×</button>`;
+    row.querySelector(".pick").prepend(item.thumbnail);
+    row.querySelector(".name").textContent = item.file.name;
+    row.querySelector(".name").title = item.file.name;  // 길어서 잘린 이름은 마우스를 올리면 보인다
+    row.querySelector(".before").textContent = `${item.width}×${item.height} · ${formatKB(item.file.size)}`;
+    row.querySelector(".pick").addEventListener("click", () => selectItem(item));
+    row.querySelector(".rowDownload").setAttribute("aria-label", `${item.file.name} 다운로드`);
+    row.querySelector(".rowDownload").addEventListener("click", () => downloadItem(item));
+    row.querySelector(".rowRemove").setAttribute("aria-label", `${item.file.name} 목록에서 빼기`);
+    row.querySelector(".rowRemove").addEventListener("click", () => removeItem(item));
+    item.row = row;
+    updateRow(item);
+    return row;
+  }
+
+  function stateText(item) {
+    if (item.state === "waiting") return "기다리는 중";
+    if (item.state === "working") return "처리 중";
+    if (item.state === "failed") return `실패: ${item.reason}`;
+    if (item.state === "done") return `${item.small ? "원본이 작음 · " : ""}${changeText(item.file.size, item.result.size)}`;
+    return "적용 전";
+  }
+
+  function updateRow(item) {
+    const { row, result } = item;
+    row.classList.toggle("failed", item.state === "failed");
+    row.querySelector(".result").textContent = result ? `→ ${result.width}×${result.height} · ${formatKB(result.size)}` : "";
+    row.querySelector(".state").textContent = stateText(item);
+    row.querySelector(".rowDownload").disabled = !result;
+    if (item === selected) showCompare();
+  }
+
+  // 목록에서 고른 한 장을 비교 화면에 보여준다
+  function selectItem(item) {
+    selected = item;
+    items.forEach((other) => {
+      other.row.classList.toggle("selected", other === item);
+      other.row.querySelector(".pick").setAttribute("aria-pressed", String(other === item));
+    });
+    $("preview").src = item.url;
+    $("preview").hidden = false;
+    $("beforeEmpty").hidden = true;
+    $("infoName").textContent = item.file.name;
+    $("infoName").title = item.file.name;
+    $("infoFormat").textContent = formatLabel(item.file.type);
+    $("infoSize").textContent = `${item.width} × ${item.height}px`;
+    $("infoBytes").textContent = formatKB(item.file.size);
+    showCompare();
+    updateSizeInfo();
+  }
+
+  // 고른 한 장의 결과를 보여준다. 아직 결과가 없으면 비워 둔다
+  function showCompare() {
+    const result = selected ? selected.result : null;
+    $("afterImage").hidden = !result;
+    $("afterEmpty").hidden = Boolean(result);
+    $("infoBar").classList.toggle("done", Boolean(result));  // 정보 줄에서 결과 쪽을 보이거나 숨긴다
+    $("changeText").textContent = result ? changeText(selected.file.size, result.size) : "";
+    $("downloadButton").disabled = !result;
+    if (!result) { $("afterImage").removeAttribute("src"); return; }
+    $("afterImage").src = result.url;
+    $("afterSize").textContent = `${result.width} × ${result.height}px`;
+    $("afterBytes").textContent = formatKB(result.size);
+    $("afterFormat").textContent = formatLabel(result.type);
+  }
+
+  // 확대 화면. 보기만 하는 기능이라 목록, 설정, 결과는 바꾸지 않는다
+  const zoomPanes = Array.from(document.querySelectorAll(".zoomPane"));
+  let zoomSize = null;     // 100%일 때의 크기. 결과가 있으면 결과, 없으면 원본의 크기
+  let zoomScale = "1";     // "fit"은 화면에 맞춤
+
+  function openZoom() {
+    if (!selected) return;
+    const { file, url, width, height, result } = selected;
+    $("zoomName").textContent = file.name;
+    $("zoomName").title = file.name;
+    $("zoomBefore").src = url;
+    $("zoomBeforeInfo").textContent = `${width}×${height} · ${formatKB(file.size)}`;
+    $("zoomAfterBox").hidden = !result;
+    $("zoomPair").classList.toggle("single", !result);
+    if (result) {
+      $("zoomAfter").src = result.url;
+      $("zoomAfterInfo").textContent = `${result.width}×${result.height} · ${formatKB(result.size)}`;
+    }
+    zoomSize = result ? { width: result.width, height: result.height } : { width, height };
+    [$("zoomBefore"), $("zoomAfter")].forEach((image) => { image.style.width = image.style.height = "0"; });  // 이전에 본 위치를 지운다
+    $("zoom").showModal();
+    setZoom("1");
+    zoomPanes.forEach((pane) => { pane.scrollTop = 0; });  // 맨 위의 가운데부터 보여준다
+    zoomPanes[0].focus();
+  }
+
+  // 배율을 바꾼다. 원본도 결과와 같은 크기로 놓고, 보고 있던 가운데를 그대로 둔다
+  function setZoom(scale) {
+    zoomScale = scale;
+    document.querySelectorAll("#zoomTop [data-scale]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.scale === scale));
+    });
+    const pane = zoomPanes[0];
+    const centerX = pane.scrollWidth > pane.clientWidth ? (pane.scrollLeft + pane.clientWidth / 2) / pane.scrollWidth : 0.5;
+    const centerY = pane.scrollHeight > pane.clientHeight ? (pane.scrollTop + pane.clientHeight / 2) / pane.scrollHeight : 0.5;
+    const images = [$("zoomBefore"), $("zoomAfter")];
+    images.forEach((image) => { image.style.width = image.style.height = "0"; });  // 스크롤 막대가 없는 칸 크기를 재기 위해
+    const ratio = scale === "fit"
+      ? Math.min(1, pane.clientWidth / zoomSize.width, pane.clientHeight / zoomSize.height) : Number(scale);
+    images.forEach((image) => {
+      image.style.width = `${Math.max(1, Math.floor(zoomSize.width * ratio))}px`;
+      image.style.height = `${Math.max(1, Math.floor(zoomSize.height * ratio))}px`;
+    });
+    zoomPanes.forEach((other) => {
+      other.scrollLeft = centerX * other.scrollWidth - other.clientWidth / 2;
+      other.scrollTop = centerY * other.scrollHeight - other.clientHeight / 2;
+    });
+  }
+
+  zoomPanes.forEach((pane, index) => {
+    // 한쪽을 움직이면 다른 쪽도 같은 위치로. 따라온 쪽의 스크롤은 무시해야 서로 되돌리지 않는다
+    const other = zoomPanes[1 - index];
+    const isAt = (place, x, y) => Math.abs(x - place.scrollLeft) < 1 && Math.abs(y - place.scrollTop) < 1;
+    pane.addEventListener("scroll", () => {
+      if (pane.followed && isAt(pane, pane.followed.x, pane.followed.y)) return;
+      pane.followed = null;
+      if (isAt(other, pane.scrollLeft, pane.scrollTop)) return;
+      other.scrollLeft = pane.scrollLeft;
+      other.scrollTop = pane.scrollTop;
+      other.followed = { x: other.scrollLeft, y: other.scrollTop };
+    });
+    // 마우스로 끌어 움직이기. 손가락은 브라우저의 스크롤을 그대로 쓴다
+    let from = null;
+    pane.addEventListener("pointerdown", (event) => {
+      const box = pane.getBoundingClientRect();
+      const onScrollbar = event.clientX - box.left >= pane.clientWidth || event.clientY - box.top >= pane.clientHeight;
+      if (event.pointerType === "touch" || event.button !== 0 || onScrollbar) return;
+      from = { x: event.clientX + pane.scrollLeft, y: event.clientY + pane.scrollTop };
+      pane.setPointerCapture(event.pointerId);
+      pane.classList.add("dragging");
+    });
+    pane.addEventListener("pointermove", (event) => {
+      if (!from) return;
+      pane.scrollLeft = from.x - event.clientX;
+      pane.scrollTop = from.y - event.clientY;
+    });
+    pane.addEventListener("lostpointercapture", () => { from = null; pane.classList.remove("dragging"); });
+  });
+
+  document.querySelectorAll("#zoomTop [data-scale]").forEach((button) => {
+    button.addEventListener("click", () => setZoom(button.dataset.scale));
+  });
+  $("zoomClose").addEventListener("click", () => $("zoom").close());
+  $("zoom").addEventListener("close", () => {
+    ["zoomBefore", "zoomAfter"].forEach((id) => $(id).removeAttribute("src"));
+  });
+  window.addEventListener("resize", () => { if ($("zoom").open && zoomScale === "fit") setZoom("fit"); });
+  [$("preview"), $("afterImage")].forEach((image) => {
+    image.addEventListener("click", openZoom);
+    image.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openZoom();
+    });
+  });
+
+  // 목록 위의 문구. 처리 중에는 진행, 끝나면 전체 합계
+  function updateListStatus() {
+    $("listBox").hidden = items.length === 0;
+    const done = items.filter((item) => item.state === "done");
+    const failed = items.filter((item) => item.state === "failed").length;
+    const failedText = failed > 0 ? ` · 실패 ${failed}장` : "";
+    const finished = done.length + failed;
+    let text = `${items.length}장`;
+    if (busy) {
+      text = `${items.length}장 중 ${finished}장 완료${failedText}`;
+    } else if (done.length > 0) {
+      const before = done.reduce((sum, item) => sum + item.file.size, 0);
+      const after = done.reduce((sum, item) => sum + item.result.size, 0);
+      const count = failed > 0 ? `${items.length}장 중 ${done.length}장 성공` : `${items.length}장`;
+      text = `${count} · ${formatBytes(before)} → ${formatBytes(after)} (${changeText(before, after)})${failedText}`;
+    } else if (failed > 0) {
+      text = `${items.length}장 모두 실패했어요`;
+    }
+    $("listStatus").textContent = text;
+  }
+
+  // 저장할 형식. "원본 그대로"를 고르면 그 이미지의 형식
+  function outputType(item) {
+    return document.querySelector('input[name="format"]:checked').value || item.file.type;
+  }
+
+  // PNG로 저장하면 품질로 압축할 수 없다
+  function savesPng(item) {
+    return outputType(item) === "image/png";
+  }
+
+  function allSavePng() {
+    return items.length > 0 && items.every(savesPng);
+  }
+
+  // 저장 형식에 맞춰 품질 막대와 안내를 바꾼다. 모두 PNG로 저장할 때만 막대를 끈다
+  function updateFormatInfo() {
+    const allPng = allSavePng();
+    $("qualityInput").disabled = allPng;
+    $("qualityRow").classList.toggle("off", allPng);
+    $("pngNote").hidden = !items.some(savesPng);
+    $("pngNote").textContent = allPng ? "PNG는 크기를 줄이거나 WebP로 바꾸면 용량이 줄어요"
+      : "PNG로 저장되는 이미지에는 품질이 적용되지 않아요";
+    updateQualityText();
+    updateSizeInfo();
+  }
+
+  function updateQualityText() {
+    $("qualityText").textContent = allSavePng() ? "사용 안 함" : `${$("qualityInput").value}%`;
+  }
+
+  // 가로 칸을 비워 두면 원본 크기 그대로 둔다 (모두 PNG를 PNG로 저장하면 바뀌는 것이 없어 제외)
+  function keepsOriginalSize() {
+    const nothingToDo = allSavePng() && items.every((item) => item.file.type === "image/png");
+    return isWidthBlank() && !nothingToDo;
+  }
+
+  function isWidthBlank() {
+    const input = $("widthInput");
+    return input.value === "" && !input.validity.badInput;
+  }
+
+  // 원본이 정한 가로보다 작은지. 작으면 늘리지 않고 원래 크기로 둔다
+  function isSmall(item) {
+    return !keepsOriginalSize() && Number($("widthInput").value) > item.width;
+  }
+
+  // 이 이미지에 실제로 적용할 가로 크기
+  function targetWidth(item) {
+    return isWidthBlank() || isSmall(item) ? item.width : Number($("widthInput").value);
+  }
+
+  // 원본 비율에 맞는 세로 크기 (Compressor.js처럼 소수점 아래는 버린다)
+  function heightFor(item, width) {
+    return Math.floor(width * item.height / item.width);
+  }
+
+  // 문제가 있으면 안내 문구를, 없으면 빈 문자열을 돌려준다
+  function checkWidth(width) {
+    if (!Number.isInteger(width) || width < 1) return "가로 크기를 1 이상의 정수로 입력해 주세요.";
+    if (width > RULES.maxWidth) {
+      return `가로 크기는 ${RULES.maxWidth.toLocaleString("ko-KR")}px까지 입력할 수 있습니다.`;
+    }
+    return "";
+  }
+
+  // 입력한 가로에 맞춰, 목록에서 고른 이미지의 세로 크기를 보여준다
+  function updateSizeInfo() {
+    const width = Number($("widthInput").value);
+    // 입력한 가로와 같은 크기 버튼을 고른 것으로 표시한다
+    document.querySelectorAll("#presets button").forEach((button) => {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.width) === width));
+    });
+    let text = "세로 자동";
+    if (selected && !checkWidth(width)) {
+      text = `세로 ${heightFor(selected, targetWidth(selected))}px (${isSmall(selected) ? "원본이 작아 그대로" : "자동"})`;
+    } else if (keepsOriginalSize()) {
+      text = "세로 자동 (비워 두면 원본 크기)";
+    }
+    $("heightText").textContent = text;
+  }
+
+  // 이 이미지에 적용할 크기, 형식, 품질. 적용한 뒤에 바뀌었는지 비교할 때 쓴다
+  function settingsFor(item) {
+    const quality = savesPng(item) ? "" : $("qualityInput").value;  // PNG는 품질의 영향을 받지 않는다
+    return [targetWidth(item), outputType(item), quality].join("|");
+  }
+
+  // 저장할 파일 이름 (예: 여름배너.png → 여름배너_860x483.jpg)
+  function downloadName(fileName, width, height, type) {
+    const base = fileName.replace(/\.[^.]*$/, "") || "image";
+    return `${base}_${width}x${height}.${formatLabel(type).toLowerCase()}`;
+  }
+
+  async function downloadItem(item) {
+    if (!item.result) return;
+    if (settingsFor(item) !== item.result.settings) {
+      const goOn = await showPopup(["바꾼 내용이 아직 적용되지 않았어요", "계속하면 이전 결과가 다운로드돼요"], true);
+      if (!goOn || !item.result) return;
+    }
+    saveFile(item.result.url, item.result.name);
+  }
+
+  function saveFile(url, name) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+  }
+
+  // ZIP 안에서 이름이 겹치면 덮어써지므로, 겹치는 것끼리 _01, _02를 붙인다. 윈도우처럼 대소문자는 같은 이름으로 본다
+  function zipNames(names) {
+    const keys = names.map((name) => name.toLowerCase());
+    return names.map((name, index) => {
+      if (keys.filter((key) => key === keys[index]).length === 1) return name;
+      const number = keys.slice(0, index + 1).filter((key) => key === keys[index]).length;
+      const dot = name.lastIndexOf(".");
+      return `${name.slice(0, dot)}_${String(number).padStart(2, "0")}${name.slice(dot)}`;
+    });
+  }
+
+  // 성공한 결과를 모두 ZIP 하나로 묶어 받는다
+  async function downloadZip() {
+    const target = items;
+    const done = items.filter((item) => item.result);
+    const changed = done.some((item) => settingsFor(item) !== item.result.settings);
+    if (changed && !(await showPopup(["바꾼 내용이 아직 적용되지 않았어요", "계속하면 이전 결과가 다운로드돼요"], true))) return;
+    if (busy || items !== target) return;  // 팝업이 떠 있는 동안 새 이미지를 올린 경우
+
+    setBusy(true);
+    const failed = items.length - done.length;
+    let message = failed > 0 ? `${items.length}장 중 ${done.length}장 담았어요. 실패는 ${failed}장` : `${items.length}장 모두 담았어요`;
+    try {
+      const zip = new JSZip();
+      const names = zipNames(done.map((item) => item.result.name));
+      const now = new Date();
+      // JSZip은 세계 표준시로 적으므로, 우리 시각으로 보이게 시차만큼 옮긴다
+      const date = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+      done.forEach((item, index) => zip.file(names[index], item.result.blob, { date }));
+      // 이미지는 이미 압축되어 있어 다시 압축하지 않고 묶기만 한다
+      const file = await zip.generateAsync({ type: "blob", compression: "STORE" }, ({ percent }) => {
+        $("listStatus").textContent = `ZIP 만드는 중 ${Math.round(percent)}%`;
+      });
+      const url = URL.createObjectURL(file);
+      saveFile(url, `이미지가공_${date.toISOString().slice(0, 10)}_${done.length}장.zip`);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);  // 저장이 시작될 시간을 준 뒤 메모리를 비운다
+    } catch {
+      message = "ZIP을 만들지 못했습니다. 이미지 수를 줄이거나 장마다 다운로드해 주세요.";
+    }
+    setBusy(false);
+    updateListStatus();
+    showPopup([message]);
+  }
+
+  // 원본 한 장을 지금 설정으로 바꾼다
+  async function convert(item) {
+    const width = targetWidth(item);
+    const type = outputType(item);
+    if (heightFor(item, width) < 1) throw new Error("세로가 1px보다 작아져요. 가로를 더 크게 해 주세요");
+
+    const blob = await new Promise((resolve, reject) => {
+      new Compressor(item.file, {
+        width: width === item.width ? undefined : width,  // 세로는 비율대로 자동 계산된다
+        quality: Number($("qualityInput").value) / 100,
+        mimeType: type,                   // 고른 저장 형식 (JPG면 투명한 곳이 흰색이 된다)
+        convertSize: Infinity,            // 큰 PNG를 마음대로 JPG로 바꾸지 않게
+        strict: false,                    // 용량이 커져도 원본 대신 바꾼 결과를 받게
+        success: resolve,
+        error: reject
+      });
+    }).catch(async () => { throw new Error(await failReason(item.file)); });
+
+    const url = URL.createObjectURL(blob);
+    const image = await openImage(url).catch(() => null);
+    // 브라우저가 처리하지 못하면 원본이 돌아올 수 있어 크기와 형식을 확인한다
+    if (!image || image.naturalWidth !== width || blob.type !== type) {
+      URL.revokeObjectURL(url);
+      throw new Error(await failReason(item.file));
+    }
+    return {
+      blob, url, type, size: blob.size, width: image.naturalWidth, height: image.naturalHeight,
+      name: downloadName(item.file.name, image.naturalWidth, image.naturalHeight, type),
+      settings: settingsFor(item)
+    };
+  }
+
+  // 올린 뒤에 파일을 옮기거나 지웠는지 확인해 실패한 이유를 고른다
+  async function failReason(file) {
+    try {
+      await file.slice(0, 1).arrayBuffer();
+      return "이미지를 바꾸지 못했어요. 더 작은 크기로 해 보세요";
+    } catch {
+      return "파일을 읽을 수 없어요. 옮기거나 지웠는지 확인해 주세요";
+    }
+  }
+
+  // 모든 이미지를 한 장씩 차례대로 처리한다. 한 장이 실패해도 다음 장으로 넘어간다
+  async function applyAll() {
+    const problem = keepsOriginalSize() ? "" : checkWidth(Number($("widthInput").value));
+    if (problem) { showPopup([problem]); return; }
+
+    // JPG는 투명을 저장할 수 없다. 장마다 묻지 않고 한 번만 알려준다
+    const target = items;
+    const losesTransparency = items.some((item) => outputType(item) === "image/jpeg" && item.file.type !== "image/jpeg");
+    if (losesTransparency && !(await showPopup(["투명한 곳이 흰색으로 채워져요"], true))) return;
+    if (busy || items !== target) return;  // 팝업이 떠 있는 동안 새 이미지를 올린 경우
+
+    setBusy(true);
+    items.forEach((item) => {
+      clearResult(item);
+      item.state = "waiting";
+      item.small = isSmall(item);
+      updateRow(item);
+    });
+    updateListStatus();
+    for (const item of items) {
+      item.state = "working";
+      updateRow(item);
+      try {
+        item.result = await convert(item);
+        item.state = "done";
+      } catch (error) {
+        item.reason = error.message;
+        item.state = "failed";
+      }
+      updateRow(item);
+      updateListStatus();
+    }
+    setBusy(false);
+    updateListStatus();
+  }
+
+  // 자주 쓰는 크기 버튼. 입력칸만 채우고 적용은 하지 않는다
+  const presetIcons = ["i-page", "i-page", "i-bag", "i-camera"];  // rules.js의 순서대로. 더 늘리면 기본 아이콘을 쓴다
+  RULES.sizePresets.forEach((preset, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.width = preset.width;
+    button.setAttribute("aria-pressed", "false");
+    button.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#${presetIcons[index] || "i-image"}"/></svg><b></b> <span class="use"></span>`;
+    button.querySelector("b").textContent = preset.width;
+    button.querySelector(".use").textContent = preset.label;
+    button.addEventListener("click", () => {
+      $("widthInput").value = preset.width;
+      updateSizeInfo();
+    });
+    $("presets").append(button);
+  });
+  $("widthInput").max = RULES.maxWidth;
+  $("widthInput").addEventListener("input", updateSizeInfo);
+  // 저장 형식 고르기. "원본 그대로" 뒤에 rules.js의 형식을 붙인다
+  RULES.formats.forEach((format) => {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "format";
+    radio.value = format.type;
+    const name = document.createElement("span");
+    name.textContent = format.label;
+    label.append(radio, name);
+    $("formatRow").append(label);
+  });
+  $("formatRow").addEventListener("change", updateFormatInfo);
+  $("qualityInput").min = RULES.quality.min;
+  $("qualityInput").max = RULES.quality.max;
+  $("qualityInput").value = RULES.quality.initial;
+  $("qualityText").textContent = `${RULES.quality.initial}%`;
+  $("qualityInput").addEventListener("input", updateQualityText);
+  $("downloadButton").addEventListener("click", () => downloadItem(selected));
+  $("resizeForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!busy && items.length > 0) applyAll();
+  });
+
+  // 로고나 제목을 누르면 새로고침한다. 올린 이미지가 있으면 먼저 물어본다
+  async function reloadPage() {
+    if (items.length > 0 && !(await showPopup(["새로고침할까요?", "올린 목록과 결과가 모두 사라져요"], true))) return;
+    location.reload();
+  }
+  $("logo").addEventListener("click", reloadPage);
+  $("homeButton").addEventListener("click", reloadPage);
+
+  // 버튼으로 올리기
+  $("uploadButton").addEventListener("click", () => fileInput.click());
+  $("reselectButton").addEventListener("click", () => fileInput.click());
+  $("clearButton").addEventListener("click", clearList);
+  $("zipButton").addEventListener("click", downloadZip);
+  fileInput.addEventListener("change", () => {
+    const files = Array.from(fileInput.files);
+    fileInput.value = "";  // 같은 파일을 다시 골라도 동작하게
+    if (files.length > 0) handleFiles(files);
+  });
+
+  // 끌어다 놓기. 영역 밖에 놓아도 브라우저가 이미지를 열지 않게 막는다
+  window.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    const inside = dropZone.contains(event.target);
+    event.dataTransfer.dropEffect = inside ? "copy" : "none";
+    dropZone.classList.toggle("over", inside);
+  });
+  window.addEventListener("dragleave", (event) => {
+    if (!event.relatedTarget) dropZone.classList.remove("over");
+  });
+  window.addEventListener("drop", (event) => {
+    event.preventDefault();
+    dropZone.classList.remove("over");
+    if (dropZone.contains(event.target)) handleFiles(Array.from(event.dataTransfer.files));
+  });
+</script>
+</body>
+</html>
